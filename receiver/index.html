@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="cs">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=1920, height=1080">
@@ -148,18 +148,18 @@
 <body>
   <header>
     <div class="brand"><span class="dot"></span>Sofa Quiz</div>
-    <div id="status" class="status">Startuji…</div>
+    <div id="status" class="status"></div>
   </header>
 
   <main>
     <section id="lobby" class="hidden">
       <div class="card">
-        <div class="label">Kód hry</div>
+        <div id="code-label" class="label"></div>
         <div id="code" class="code">------</div>
       </div>
     </section>
     <section id="qr" class="qr hidden"></section>
-    <section id="message" class="message">Připojte se z telefonu</section>
+    <section id="message" class="message"></section>
   </main>
 
   <footer id="debug"></footer>
@@ -170,19 +170,73 @@
     'use strict';
 
     var NAMESPACE = 'urn:x-cast:cz.majlant.quiz';
+    var DEFAULT_LANG = 'en';
+
+    var STRINGS = {
+      en: {
+        starting: 'Starting…',
+        waiting: 'Waiting for the phone',
+        connected: 'Phone connected',
+        disconnected: 'Phone disconnected',
+        error: 'Error',
+        standalone: 'Outside Cast',
+        gameCode: 'Game code',
+        joinFromPhone: 'Join from your phone',
+        openedOutsideCast: 'Opened outside Google Cast',
+        unknownMessage: 'Unknown message: '
+      },
+      cs: {
+        starting: 'Startuji…',
+        waiting: 'Čekám na telefon',
+        connected: 'Telefon připojen',
+        disconnected: 'Telefon odpojen',
+        error: 'Chyba',
+        standalone: 'Mimo Cast',
+        gameCode: 'Kód hry',
+        joinFromPhone: 'Připojte se z telefonu',
+        openedOutsideCast: 'Otevřeno mimo Google Cast',
+        unknownMessage: 'Neznámá zpráva: '
+      }
+    };
+
+    var lang = DEFAULT_LANG;
+    var statusKey = 'starting';
+    var statusKind = null;
+    var messageKey = 'joinFromPhone';   // null when the message is free text from the sender
+
+    function t(key) {
+      return (STRINGS[lang] && STRINGS[lang][key]) || STRINGS[DEFAULT_LANG][key] || key;
+    }
+
+    function setLang(value) {
+      var next = typeof value === 'string' ? value.toLowerCase().slice(0, 2) : '';
+      if (!STRINGS[next]) { return; }
+      lang = next;
+      document.documentElement.lang = lang;
+      applyStrings();
+    }
+
+    function applyStrings() {
+      el.status.textContent = t(statusKey);
+      el.codeLabel.textContent = t('gameCode');
+      if (messageKey) { el.message.textContent = t(messageKey); }
+    }
 
     var el = {
       status: document.getElementById('status'),
       lobby: document.getElementById('lobby'),
       code: document.getElementById('code'),
+      codeLabel: document.getElementById('code-label'),
       qr: document.getElementById('qr'),
       message: document.getElementById('message'),
       debug: document.getElementById('debug')
     };
 
-    function setStatus(text, kind) {
-      el.status.textContent = text;
-      el.status.className = 'status' + (kind ? ' ' + kind : '');
+    function setStatus(key, kind) {
+      statusKey = key;
+      statusKind = kind || null;
+      el.status.textContent = t(key);
+      el.status.className = 'status' + (statusKind ? ' ' + statusKind : '');
     }
 
     function show(node, visible) {
@@ -211,27 +265,32 @@
       if (joinUrl) { renderQr(joinUrl); } else { show(el.qr, false); }
     }
 
-    function showMessage(text) {
-      el.message.textContent = text;
+    function showMessage(text, key) {
+      messageKey = key || null;
+      el.message.textContent = key ? t(key) : text;
       show(el.message, true);
       show(el.lobby, false);
       show(el.qr, false);
     }
 
     /**
-     * Message protocol on NAMESPACE. Every message is a JSON object with a `type`:
-     *   { type: "lobby", code: "ABC123", joinUrl: "https://…" }   show game code + QR
-     *   { type: "text",  text: "…" }                               show a plain text
+     * Message protocol on NAMESPACE. Every message is a JSON object with a `type`
+     * and an optional `lang` ("en" | "cs") that switches the receiver's UI language:
+     *   { type: "lobby", code: "ABC123", joinUrl: "https://…", lang: "cs" }   show game code + QR
+     *   { type: "text",  text: "…" }                                          show a plain text
+     *   { type: "lang",  lang: "en" }                                         only switch language
      * Anything else is printed in the debug footer so new message types
      * can be developed from the Cast Command and Control tool.
      */
     function handleMessage(data) {
       log('message', data);
       if (!data || typeof data !== 'object') { showMessage(String(data)); return; }
+      if (data.lang) { setLang(data.lang); }
       switch (data.type) {
         case 'lobby': showLobby(data.code, data.joinUrl); break;
         case 'text': showMessage(data.text || ''); break;
-        default: showMessage('Neznámá zpráva: ' + (data.type || '?'));
+        case 'lang': break;
+        default: showMessage(t('unknownMessage') + (data.type || '?'));
       }
     }
 
@@ -244,19 +303,19 @@
       });
 
       context.addEventListener(system.READY, function () {
-        setStatus('Čekám na telefon', 'connected');
+        setStatus('waiting', 'connected');
         log('ready');
       });
       context.addEventListener(system.SENDER_CONNECTED, function (event) {
-        setStatus('Telefon připojen', 'connected');
+        setStatus('connected', 'connected');
         log('sender connected', event.senderId);
       });
       context.addEventListener(system.SENDER_DISCONNECTED, function (event) {
-        setStatus('Telefon odpojen', 'error');
+        setStatus('disconnected', 'error');
         log('sender disconnected', event.senderId);
       });
       context.addEventListener(system.ERROR, function (event) {
-        setStatus('Chyba', 'error');
+        setStatus('error', 'error');
         log('error', event.data || event);
       });
       context.addEventListener(system.SHUTDOWN, function () {
@@ -273,22 +332,25 @@
 
     /**
      * Fallback for a plain browser (desktop preview, smart-TV browser, screen mirroring):
-     * the game code can be passed as `#c=ABC123`, optionally with `&j=<join url>`.
+     * the game code can be passed as `#c=ABC123`, optionally with `&j=<join url>&l=cs`.
      */
     function startStandalone(reason) {
-      setStatus('Mimo Cast', null);
-      log('standalone', reason);
       var params = new URLSearchParams(location.hash.replace(/^#/, ''));
+      if (params.get('l')) { setLang(params.get('l')); }
+      setStatus('standalone', null);
+      log('standalone', reason);
       var code = params.get('c');
       if (code) {
         showLobby(code.toUpperCase(), params.get('j'));
       } else {
-        showMessage('Otevřeno mimo Google Cast');
+        showMessage(null, 'openedOutsideCast');
       }
     }
 
     // Cast devices (Chromecast, Android TV, Google TV) identify themselves with "CrKey" in the UA.
     var isCastDevice = /CrKey/.test(navigator.userAgent);
+
+    applyStrings();
 
     try {
       if (isCastDevice && window.cast && cast.framework && cast.framework.CastReceiverContext) {

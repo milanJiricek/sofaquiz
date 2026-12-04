@@ -1,41 +1,45 @@
 # Sofa Quiz – Cast Web Receiver
 
-Statická stránka, kterou Google Cast spustí na televizi. Telefon (sender) ji otevře přes
-App ID a posílá jí JSON zprávy v namespace `urn:x-cast:cz.majlant.quiz`.
+Static page that Google Cast launches on the TV. The phone (sender) opens it through the
+App ID and sends it JSON messages on the `urn:x-cast:cz.majlant.quiz` namespace.
 
-## Nasazení (GitHub Pages)
+## Deployment (GitHub Pages)
 
 1. Settings → Pages → Build and deployment → Source: **Deploy from a branch**,
    branch `main`, folder `/ (root)`.
-2. Stránka pak běží na `https://milanjiricek.github.io/sofaquiz/receiver/`.
-3. Tuhle adresu zadej v Cast SDK Developer Console jako **Receiver Application URL**.
+2. The page is then served at `https://milanjiricek.github.io/sofaquiz/receiver/`.
+3. Enter this address in the Cast SDK Developer Console as the **Receiver Application URL**.
 
-## Protokol zpráv
+## Message protocol
 
-| `type`  | pole                       | efekt na TV                      |
-|---------|----------------------------|----------------------------------|
-| `lobby` | `code`, `joinUrl` (volit.) | velký kód hry + QR kód z joinUrl |
-| `text`  | `text`                     | zobrazí text                     |
+Every message is a JSON object with a `type`. An optional `lang` field (`en` or `cs`,
+default `en`) switches the receiver's UI language and is accepted on any message.
 
-Příklad pro Cast Command and Control tool (namespace výše, typ JSON):
+| `type`  | fields                     | effect on the TV                     |
+|---------|----------------------------|--------------------------------------|
+| `lobby` | `code`, `joinUrl` (opt.)   | large game code + QR code of joinUrl |
+| `text`  | `text`                     | shows the text                       |
+| `lang`  | `lang`                     | only switches the UI language        |
+
+Example for the Cast Command and Control tool (namespace above, type JSON):
 
 ```json
-{ "type": "lobby", "code": "ABC123", "joinUrl": "https://sofaquiz.app/join/ABC123" }
+{ "type": "lobby", "code": "ABC123", "joinUrl": "https://sofaquiz.app/join/ABC123", "lang": "cs" }
 ```
 
-## Test bez Castu
+## Testing without Cast
 
-Stránka jde otevřít i v obyčejném prohlížeči, kód hry se předá v hashi:
+The page also opens in a regular browser; the game code and language are passed in the hash:
 
 ```
-index.html#c=ABC123&j=https://sofaquiz.app/join/ABC123
+index.html#c=ABC123&j=https://sofaquiz.app/join/ABC123&l=cs
 ```
 
-Ve stavovém řádku je pak „Mimo Cast“.
+The status line then reads "Outside Cast".
 
-## Ladění na zařízení
+## Debugging on a device
 
-- Zařízení musí být zaregistrované v konzoli (Devices → Add New Device), po přidání
-  počkat až 15 minut a zařízení restartovat.
-- Konzole Chromu: `chrome://inspect` na stejné síti, receiver se objeví jako Remote Target.
-- Poslední přijatá zpráva se vypisuje v patičce stránky.
+- The device must be registered in the console (Devices → Add New Device); after adding it,
+  wait up to 15 minutes and reboot the device.
+- Chrome DevTools: `chrome://inspect` on the same network, the receiver shows up as a Remote Target.
+- The last received message is printed in the page footer.
