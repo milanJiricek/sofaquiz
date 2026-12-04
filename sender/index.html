@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sofa Quiz – Cast test sender</title>
+  <style>
+    :root {
+      --surface: #fbf8f3;
+      --on-surface: #1c1b18;
+      --on-surface-variant: #4a4640;
+      --surface-container-low: #f5f2ed;
+      --surface-container-lowest: #ffffff;
+      --outline-variant: #ccc6be;
+      --primary: #406660;
+      --on-primary: #ffffff;
+      --primary-container: #c2ece4;
+      --on-primary-container: #00201e;
+      --error: #ba1a1a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --surface: #141311;
+        --on-surface: #e6e2dd;
+        --on-surface-variant: #ccc6be;
+        --surface-container-low: #1c1b18;
+        --surface-container-lowest: #0f0e0c;
+        --outline-variant: #4a4640;
+        --primary: #a6d0c8;
+        --on-primary: #0f3733;
+        --primary-container: #284e49;
+        --on-primary-container: #c2ece4;
+        --error: #ffb4ab;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      background: var(--surface);
+      color: var(--on-surface);
+      font: 16px/1.5 -apple-system, "Roboto", "Helvetica Neue", Arial, sans-serif;
+      max-width: 720px;
+      margin-inline: auto;
+    }
+    h1 { font-size: 22px; margin: 0 0 16px; display: flex; align-items: center; gap: 16px; }
+    google-cast-launcher { width: 32px; height: 32px; --connected-color: var(--primary); --disconnected-color: var(--on-surface-variant); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+    label { font-size: 13px; color: var(--on-surface-variant); display: block; margin-bottom: 4px; }
+    input, textarea {
+      width: 100%;
+      font: 14px/1.4 "SF Mono", Menlo, Consolas, monospace;
+      color: var(--on-surface);
+      background: var(--surface-container-lowest);
+      border: 1px solid var(--outline-variant);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    textarea { min-height: 120px; resize: vertical; }
+    button {
+      font: inherit;
+      padding: 8px 14px;
+      border-radius: 20px;
+      border: 1px solid var(--outline-variant);
+      background: var(--surface-container-low);
+      color: var(--on-surface);
+      cursor: pointer;
+    }
+    button.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .status { font-size: 14px; color: var(--on-surface-variant); }
+    .status.connected { color: var(--primary); }
+    .status.error { color: var(--error); }
+    #log {
+      background: var(--surface-container-lowest);
+      border: 1px solid var(--outline-variant);
+      border-radius: 8px;
+      padding: 10px;
+      font: 13px/1.5 "SF Mono", Menlo, Consolas, monospace;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 280px;
+      overflow: auto;
+    }
+    .hint { font-size: 13px; color: var(--on-surface-variant); }
+  </style>
+</head>
+<body>
+  <h1><google-cast-launcher></google-cast-launcher> Sofa Quiz – Cast test sender</h1>
+
+  <div class="row">
+    <div style="flex:1">
+      <label for="appId">Receiver App ID</label>
+      <input id="appId" placeholder="e.g. ABCD1234">
+    </div>
+    <div style="flex:2">
+      <label for="ns">Namespace</label>
+      <input id="ns" value="urn:x-cast:cz.majlant.quiz">
+    </div>
+  </div>
+  <p class="hint">Pass the App ID in the URL hash (<code>#appId=…</code>) or type it here; changing it reloads the page (the Cast SDK reads it once at start). The Cast icon appears only when a TV that accepts this App ID is on the network.</p>
+
+  <div id="status" class="status">Loading Cast SDK…</div>
+
+  <div class="row" style="margin-top:16px">
+    <button data-preset="lobby-cs">lobby (cs)</button>
+    <button data-preset="lobby-en">lobby (en)</button>
+    <button data-preset="text">text</button>
+    <button data-preset="lang-en">lang → en</button>
+    <button data-preset="lang-cs">lang → cs</button>
+  </div>
+
+  <label for="msg">Message (JSON)</label>
+  <textarea id="msg">{ "type": "lobby", "code": "ABC123", "joinUrl": "https://sofaquiz.app/join/ABC123", "lang": "cs" }</textarea>
+
+  <div class="row" style="margin-top:12px">
+    <button id="send" class="primary" disabled>Send</button>
+    <button id="stop" disabled>End session</button>
+    <button id="clear">Clear log</button>
+  </div>
+
+  <div id="log"></div>
+
+  <script>
+    'use strict';
+
+    var PRESETS = {
+      'lobby-cs': { type: 'lobby', code: 'ABC123', joinUrl: 'https://sofaquiz.app/join/ABC123', lang: 'cs' },
+      'lobby-en': { type: 'lobby', code: 'XYZ789', joinUrl: 'https://sofaquiz.app/join/XYZ789', lang: 'en' },
+      'text': { type: 'text', text: 'Hello from the sender' },
+      'lang-en': { type: 'lang', lang: 'en' },
+      'lang-cs': { type: 'lang', lang: 'cs' }
+    };
+
+    var el = {
+      appId: document.getElementById('appId'),
+      ns: document.getElementById('ns'),
+      status: document.getElementById('status'),
+      msg: document.getElementById('msg'),
+      send: document.getElementById('send'),
+      stop: document.getElementById('stop'),
+      clear: document.getElementById('clear'),
+      log: document.getElementById('log')
+    };
+
+    var params = new URLSearchParams(location.hash.replace(/^#/, ''));
+    if (params.get('appId')) { el.appId.value = params.get('appId'); }
+    if (params.get('ns')) { el.ns.value = params.get('ns'); }
+
+    function log(line, data) {
+      var time = new Date().toLocaleTimeString();
+      el.log.textContent += '[' + time + '] ' + line + (data !== undefined ? ' ' + JSON.stringify(data) : '') + '\n';
+      el.log.scrollTop = el.log.scrollHeight;
+    }
+
+    function setStatus(text, kind) {
+      el.status.textContent = text;
+      el.status.className = 'status' + (kind ? ' ' + kind : '');
+    }
+
+    function currentSession() {
+      return cast.framework.CastContext.getInstance().getCurrentSession();
+    }
+
+    function onSessionChanged(session) {
+      var connected = !!session;
+      el.send.disabled = !connected;
+      el.stop.disabled = !connected;
+      if (connected) {
+        setStatus('Connected to ' + session.getCastDevice().friendlyName, 'connected');
+        session.addMessageListener(el.ns.value, function (namespace, message) {
+          log('← ' + namespace, message);
+        });
+      } else {
+        setStatus('Not connected – click the Cast icon', null);
+      }
+    }
+
+    function send() {
+      var session = currentSession();
+      if (!session) { log('no session'); return; }
+      var payload;
+      try {
+        payload = JSON.parse(el.msg.value);
+      } catch (e) {
+        log('invalid JSON: ' + e.message);
+        return;
+      }
+      var namespace = el.ns.value;
+      session.sendMessage(namespace, payload).then(function () {
+        log('→ ' + namespace, payload);
+      }, function (err) {
+        log('send failed', err);
+      });
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'), function (button) {
+      button.addEventListener('click', function () {
+        el.msg.value = JSON.stringify(PRESETS[button.getAttribute('data-preset')], null, 2);
+      });
+    });
+    el.send.addEventListener('click', send);
+    el.stop.addEventListener('click', function () {
+      cast.framework.CastContext.getInstance().endCurrentSession(true);
+    });
+    el.clear.addEventListener('click', function () { el.log.textContent = ''; });
+    el.appId.addEventListener('change', function () {
+      location.hash = 'appId=' + encodeURIComponent(el.appId.value) + '&ns=' + encodeURIComponent(el.ns.value);
+      location.reload();
+    });
+
+    window['__onGCastApiAvailable'] = function (isAvailable) {
+      if (!isAvailable) {
+        setStatus('Cast SDK unavailable – open this page in Chrome over HTTPS', 'error');
+        return;
+      }
+      if (!el.appId.value.trim()) {
+        setStatus('Enter the receiver App ID (or open this page with #appId=…)', 'error');
+        return;
+      }
+      var context = cast.framework.CastContext.getInstance();
+      context.setOptions({
+        receiverApplicationId: el.appId.value.trim(),
+        autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+      });
+      context.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, function (event) {
+        log('session state: ' + event.sessionState);
+        switch (event.sessionState) {
+          case cast.framework.SessionState.SESSION_STARTED:
+          case cast.framework.SessionState.SESSION_RESUMED:
+            onSessionChanged(event.session);
+            break;
+          case cast.framework.SessionState.SESSION_ENDED:
+            onSessionChanged(null);
+            break;
+        }
+      });
+      context.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, function (event) {
+        log('cast state: ' + event.castState);
+      });
+      onSessionChanged(currentSession());
+      log('Cast SDK ready, App ID ' + el.appId.value.trim());
+    };
+  </script>
+  <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+</body>
+</html>

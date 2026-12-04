@@ -2,365 +2,42 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=1920, height=1080">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>Sofa Quiz</title>
-  <style>
-    /* Sofa Quiz design tokens – dark theme (TV runs dark only).
-       Source of truth: library/compose/design-tokens.json in the app repo. */
-    :root {
-      --surface: #141311;
-      --on-surface: #e6e2dd;
-      --on-surface-variant: #ccc6be;
-      --surface-container-low: #1c1b18;
-      --surface-container-high: #2b2926;
-      --outline-variant: #4a4640;
-      --primary: #a6d0c8;
-      --on-primary: #0f3733;
-      --primary-container: #284e49;
-      --on-primary-container: #c2ece4;
-      --tertiary: #e7b294;
-      --on-tertiary: #532200;
-      --error: #ffb4ab;
-    }
-
-    * { box-sizing: border-box; }
-
-    html, body {
-      margin: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: var(--surface);
-      color: var(--on-surface);
-      font-family: -apple-system, "Roboto", "Helvetica Neue", Arial, sans-serif;
-    }
-
-    body {
-      display: flex;
-      flex-direction: column;
-      padding: 72px 96px;
-    }
-
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 24px;
-      font-size: 44px;
-      font-weight: 600;
-      letter-spacing: 0.5px;
-    }
-
-    .brand .dot {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      background: var(--tertiary);
-    }
-
-    .status {
-      font-size: 28px;
-      color: var(--on-surface-variant);
-      display: flex;
-      align-items: center;
-      gap: 16px;
-    }
-
-    .status::before {
-      content: "";
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      background: var(--outline-variant);
-    }
-
-    .status.connected::before { background: var(--primary); }
-    .status.error::before { background: var(--error); }
-
-    main {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 96px;
-    }
-
-    .card {
-      background: var(--surface-container-low);
-      border: 2px solid var(--outline-variant);
-      border-radius: 32px;
-      padding: 64px 80px;
-      text-align: center;
-    }
-
-    .label {
-      font-size: 32px;
-      color: var(--on-surface-variant);
-      margin-bottom: 24px;
-    }
-
-    .code {
-      font-size: 160px;
-      font-weight: 700;
-      letter-spacing: 16px;
-      color: var(--on-primary-container);
-      background: var(--primary-container);
-      border-radius: 24px;
-      padding: 16px 48px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .qr {
-      background: #ffffff;
-      border-radius: 24px;
-      padding: 24px;
-      line-height: 0;
-    }
-
-    .qr img, .qr svg { width: 420px; height: 420px; }
-
-    .message {
-      font-size: 56px;
-      line-height: 1.3;
-      max-width: 1400px;
-      text-align: center;
-    }
-
-    footer {
-      font-size: 24px;
-      color: var(--on-surface-variant);
-      font-family: "SF Mono", Menlo, Consolas, monospace;
-      white-space: pre-wrap;
-      word-break: break-all;
-      max-height: 120px;
-      overflow: hidden;
-      opacity: 0.8;
-    }
-
-    .hidden { display: none !important; }
-  </style>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header>
-    <div class="brand"><span class="dot"></span>Sofa Quiz</div>
-    <div id="status" class="status"></div>
+  <header class="topbar">
+    <h1 class="brand">
+      <span class="brand__dot" aria-hidden="true"></span>
+      <span class="brand__name">Sofa Quiz</span>
+    </h1>
+    <p id="status" class="status" role="status" aria-live="polite" data-tone="idle"></p>
   </header>
 
-  <main>
-    <section id="lobby" class="hidden">
-      <div class="card">
-        <div id="code-label" class="label"></div>
-        <div id="code" class="code">------</div>
-      </div>
+  <main id="stage" class="stage" data-screen="hint">
+    <!-- Lobby: QR code to join, game code underneath. -->
+    <section id="lobby" class="lobby" aria-labelledby="code-label" hidden>
+      <div id="qr" class="qr" role="img" aria-label="QR code to join the game"></div>
+      <p id="code-label" class="lobby__label"></p>
+      <p id="code" class="lobby__code"></p>
     </section>
-    <section id="qr" class="qr hidden"></section>
-    <section id="message" class="message"></section>
+
+    <!-- Plain text from the sender, or a hint from the receiver itself. -->
+    <section id="message" class="message">
+      <p id="message-text" class="message__text"></p>
+    </section>
   </main>
 
-  <footer id="debug"></footer>
+  <footer class="debug">
+    <pre id="debug" class="debug__log" aria-hidden="true"></pre>
+  </footer>
 
+  <!-- Cast Application Framework (receiver side) and the QR generator are classic scripts;
+       the app itself is ES modules, so every CAF device (Chrome 7x+) runs it without a build step. -->
   <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-  <script>
-    'use strict';
-
-    var NAMESPACE = 'urn:x-cast:cz.majlant.quiz';
-    var DEFAULT_LANG = 'en';
-
-    var STRINGS = {
-      en: {
-        starting: 'Starting…',
-        waiting: 'Waiting for the phone',
-        connected: 'Phone connected',
-        disconnected: 'Phone disconnected',
-        error: 'Error',
-        standalone: 'Outside Cast',
-        gameCode: 'Game code',
-        joinFromPhone: 'Join from your phone',
-        openedOutsideCast: 'Opened outside Google Cast',
-        unknownMessage: 'Unknown message: '
-      },
-      cs: {
-        starting: 'Startuji…',
-        waiting: 'Čekám na telefon',
-        connected: 'Telefon připojen',
-        disconnected: 'Telefon odpojen',
-        error: 'Chyba',
-        standalone: 'Mimo Cast',
-        gameCode: 'Kód hry',
-        joinFromPhone: 'Připojte se z telefonu',
-        openedOutsideCast: 'Otevřeno mimo Google Cast',
-        unknownMessage: 'Neznámá zpráva: '
-      }
-    };
-
-    var lang = DEFAULT_LANG;
-    var statusKey = 'starting';
-    var statusKind = null;
-    var messageKey = 'joinFromPhone';   // null when the message is free text from the sender
-
-    function t(key) {
-      return (STRINGS[lang] && STRINGS[lang][key]) || STRINGS[DEFAULT_LANG][key] || key;
-    }
-
-    function setLang(value) {
-      var next = typeof value === 'string' ? value.toLowerCase().slice(0, 2) : '';
-      if (!STRINGS[next]) { return; }
-      lang = next;
-      document.documentElement.lang = lang;
-      applyStrings();
-    }
-
-    function applyStrings() {
-      el.status.textContent = t(statusKey);
-      el.codeLabel.textContent = t('gameCode');
-      if (messageKey) { el.message.textContent = t(messageKey); }
-    }
-
-    var el = {
-      status: document.getElementById('status'),
-      lobby: document.getElementById('lobby'),
-      code: document.getElementById('code'),
-      codeLabel: document.getElementById('code-label'),
-      qr: document.getElementById('qr'),
-      message: document.getElementById('message'),
-      debug: document.getElementById('debug')
-    };
-
-    function setStatus(key, kind) {
-      statusKey = key;
-      statusKind = kind || null;
-      el.status.textContent = t(key);
-      el.status.className = 'status' + (statusKind ? ' ' + statusKind : '');
-    }
-
-    function show(node, visible) {
-      node.classList.toggle('hidden', !visible);
-    }
-
-    function log(label, value) {
-      var line = label + (value !== undefined ? ' ' + JSON.stringify(value) : '');
-      console.log('[SofaQuiz]', line);
-      el.debug.textContent = line;
-    }
-
-    function renderQr(url) {
-      if (typeof qrcode !== 'function') { show(el.qr, false); return; }
-      var qr = qrcode(0, 'M');
-      qr.addData(url);
-      qr.make();
-      el.qr.innerHTML = qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true });
-      show(el.qr, true);
-    }
-
-    function showLobby(code, joinUrl) {
-      el.code.textContent = code || '------';
-      show(el.lobby, true);
-      show(el.message, false);
-      if (joinUrl) { renderQr(joinUrl); } else { show(el.qr, false); }
-    }
-
-    function showMessage(text, key) {
-      messageKey = key || null;
-      el.message.textContent = key ? t(key) : text;
-      show(el.message, true);
-      show(el.lobby, false);
-      show(el.qr, false);
-    }
-
-    /**
-     * Message protocol on NAMESPACE. Every message is a JSON object with a `type`
-     * and an optional `lang` ("en" | "cs") that switches the receiver's UI language:
-     *   { type: "lobby", code: "ABC123", joinUrl: "https://…", lang: "cs" }   show game code + QR
-     *   { type: "text",  text: "…" }                                          show a plain text
-     *   { type: "lang",  lang: "en" }                                         only switch language
-     * Anything else is printed in the debug footer so new message types
-     * can be developed from the Cast Command and Control tool.
-     */
-    function handleMessage(data) {
-      log('message', data);
-      if (!data || typeof data !== 'object') { showMessage(String(data)); return; }
-      if (data.lang) { setLang(data.lang); }
-      switch (data.type) {
-        case 'lobby': showLobby(data.code, data.joinUrl); break;
-        case 'text': showMessage(data.text || ''); break;
-        case 'lang': break;
-        default: showMessage(t('unknownMessage') + (data.type || '?'));
-      }
-    }
-
-    function startCast() {
-      var context = cast.framework.CastReceiverContext.getInstance();
-      var system = cast.framework.system.EventType;
-
-      context.addCustomMessageListener(NAMESPACE, function (event) {
-        handleMessage(event.data);
-      });
-
-      context.addEventListener(system.READY, function () {
-        setStatus('waiting', 'connected');
-        log('ready');
-      });
-      context.addEventListener(system.SENDER_CONNECTED, function (event) {
-        setStatus('connected', 'connected');
-        log('sender connected', event.senderId);
-      });
-      context.addEventListener(system.SENDER_DISCONNECTED, function (event) {
-        setStatus('disconnected', 'error');
-        log('sender disconnected', event.senderId);
-      });
-      context.addEventListener(system.ERROR, function (event) {
-        setStatus('error', 'error');
-        log('error', event.data || event);
-      });
-      context.addEventListener(system.SHUTDOWN, function () {
-        log('shutdown');
-      });
-
-      var options = new cast.framework.CastReceiverOptions();
-      // Without media playback the receiver would be killed after a few minutes of inactivity.
-      options.disableIdleTimeout = true;
-      options.customNamespaces = {};
-      options.customNamespaces[NAMESPACE] = cast.framework.system.MessageType.JSON;
-      context.start(options);
-    }
-
-    /**
-     * Fallback for a plain browser (desktop preview, smart-TV browser, screen mirroring):
-     * the game code can be passed as `#c=ABC123`, optionally with `&j=<join url>&l=cs`.
-     */
-    function startStandalone(reason) {
-      var params = new URLSearchParams(location.hash.replace(/^#/, ''));
-      if (params.get('l')) { setLang(params.get('l')); }
-      setStatus('standalone', null);
-      log('standalone', reason);
-      var code = params.get('c');
-      if (code) {
-        showLobby(code.toUpperCase(), params.get('j'));
-      } else {
-        showMessage(null, 'openedOutsideCast');
-      }
-    }
-
-    // Cast devices (Chromecast, Android TV, Google TV) identify themselves with "CrKey" in the UA.
-    var isCastDevice = /CrKey/.test(navigator.userAgent);
-
-    applyStrings();
-
-    try {
-      if (isCastDevice && window.cast && cast.framework && cast.framework.CastReceiverContext) {
-        startCast();
-      } else {
-        startStandalone(isCastDevice ? 'SDK unavailable' : 'not a Cast device');
-      }
-    } catch (e) {
-      startStandalone(e && e.message ? e.message : String(e));
-    }
-  </script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
